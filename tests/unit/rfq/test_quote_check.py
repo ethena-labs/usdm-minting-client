@@ -103,8 +103,26 @@ class TestVerifyQuoteRejects:
         with pytest.raises(QuoteMismatchError, match="No known collateral"):
             verify_quote(make_request(pair="XYZ/USDm"), make_quote())
 
+    @pytest.mark.parametrize(
+        "overrides",
+        [{"collateral_amount": 0}, {"collateral_amount": -1}, {"usdm_amount": -1}],
+    )
+    def test_should_reject_non_positive_amounts(self, overrides):
+        with pytest.raises(QuoteMismatchError, match="positive"):
+            verify_quote(make_request(), make_quote(**overrides))
+
     def test_should_be_a_value_error_so_the_cli_reports_it(self):
         assert issubclass(QuoteMismatchError, ValueError)
+
+
+class TestCollateralAssetValidation:
+    @pytest.mark.parametrize(
+        "address, decimals",
+        [("0x1234", 6), ("not-an-address", 6), (USDC, -1), (USDC, 37)],
+    )
+    def test_should_reject_malformed_collateral_asset(self, address, decimals):
+        with pytest.raises(ValidationError):
+            CollateralAsset(address=address, decimals=decimals)
 
 
 class TestRfqRequestSlippageBounds:

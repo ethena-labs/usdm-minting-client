@@ -9,13 +9,14 @@ class Side(str, Enum):
 
 
 DEFAULT_MAX_SLIPPAGE_BPS = 50
+MAX_TOKEN_DECIMALS = 36
 
 
 class CollateralAsset(BaseModel):
     """Collateral token the caller expects a quote to use."""
 
-    address: str
-    decimals: int
+    address: str = Field(pattern=r"^0x[0-9a-fA-F]{40}$")
+    decimals: int = Field(ge=0, le=MAX_TOKEN_DECIMALS)
 
 
 class RfqRequest(BaseModel):

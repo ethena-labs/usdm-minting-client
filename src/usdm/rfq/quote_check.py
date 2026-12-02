@@ -86,6 +86,11 @@ def verify_quote(request: RfqRequest, quote: RfqResponse) -> None:
     slippage_bps = request.max_slippage_bps
     collateral_quoted = int(quote.collateral_amount)
     usdm_quoted = int(quote.usdm_amount)
+    if collateral_quoted <= 0 or usdm_quoted <= 0:
+        raise QuoteMismatchError(
+            f"Quote amounts must be positive, got collateral {collateral_quoted} "
+            f"and USDm {usdm_quoted}"
+        )
     collateral_expected = _to_base_units(request.size, collateral.decimals)
     usdm_expected = _to_base_units(request.size, USDM_DECIMALS)
 
