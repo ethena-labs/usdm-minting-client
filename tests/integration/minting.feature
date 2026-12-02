@@ -43,3 +43,19 @@ Feature: USDm Minting
     Given an RFQ response for minting 1000 USDm
     When I build an order with a custom beneficiary "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
     Then the beneficiary should be "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+
+  @validation @quote-check
+  Scenario: Quote for a different collateral asset is not signed
+    Given an RFQ response for minting 1000 USDm
+    And the quote uses collateral asset "0x0000000000000000000000000000000000000bad"
+    When I perform a dry run of the mint operation
+    Then the quote should be refused as not matching the request
+    And no order should have been signed
+
+  @validation @quote-check
+  Scenario: Quote charging more collateral than requested is not signed
+    Given an RFQ response for minting 1000 USDm
+    And the quote asks for 2000000000 collateral base units
+    When I perform a dry run of the mint operation
+    Then the quote should be refused as not matching the request
+    And no order should have been signed

@@ -8,14 +8,30 @@ class Side(str, Enum):
     REDEEM = "REDEEM"
 
 
+DEFAULT_MAX_SLIPPAGE_BPS = 50
+
+
+class CollateralAsset(BaseModel):
+    """Collateral token the caller expects a quote to use."""
+
+    address: str
+    decimals: int
+
+
 class RfqRequest(BaseModel):
-    """Parameters for requesting an RFQ quote."""
+    """Parameters for requesting an RFQ quote.
+
+    ``collateral`` and ``max_slippage_bps`` are not sent to the RFQ service.
+    The client uses them to check the quote before signing it.
+    """
 
     pair: str = "USDC/USDm"  # default pair
     type_: str = "ALGO"  # quote type
     side: Side
     size: float  # human-readable amount
     benefactor: str
+    collateral: CollateralAsset | None = None  # defaults by pair symbol
+    max_slippage_bps: int = Field(default=DEFAULT_MAX_SLIPPAGE_BPS, ge=0, lt=10_000)
 
 
 class RfqResponse(BaseModel):

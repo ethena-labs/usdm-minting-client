@@ -99,23 +99,50 @@ dependencies = [
 ### Example
 
 ```python
+import asyncio
+
 from usdm.config import Settings
-from usdm.rfq.client import RfqClient
-from usdm.rfq.order import build_order
-from usdm.signer import sign_order
+from usdm.rfq.flow import submit_and_wait
+from usdm.rfq.types import RfqRequest, Side
 
 settings = Settings()
-client = RfqClient(settings)
+benefactor = "0xYourAddress"
 
-# Get quote
-quote = client.get_quote(side="mint", size=1000)
+request = RfqRequest(side=Side.MINT, size=1000, benefactor=benefactor)
+result = asyncio.run(submit_and_wait(settings, request, benefactor))
+print(result.tx_hash)
+```
 
-# Build and sign order
-order = build_order(quote)
-signed = sign_order(order, settings.private_key)
+If you build orders yourself with `build_order`, call
+`usdm.rfq.quote_check.verify_quote(request, quote)` before `sign_order`.
 
-# Submit
-result = client.submit_order(signed)
+## Quote checks
+
+The RFQ service chooses the collateral asset and both amounts in a quote, and
+a signed order lets the minting contract move exactly those amounts. Before
+signing, the client checks the quote against your request and raises
+`QuoteMismatchError` (a `ValueError`) without signing if:
+
+- the quote's side differs from the requested side;
+- the quote's collateral asset is not the one you expect;
+- you would pay more than the requested `size` (at a 1:1 price) plus
+  `max_slippage_bps`, or receive less than `size` minus `max_slippage_bps`.
+
+The expected collateral asset comes from the pair symbol (`USDC` maps to
+mainnet USDC). For any other pair, pass it explicitly. Neither field is sent
+to the RFQ service:
+
+```python
+from usdm.rfq.types import CollateralAsset, RfqRequest, Side
+
+request = RfqRequest(
+    pair="USDC/USDm",
+    side=Side.MINT,
+    size=1000,
+    benefactor=benefactor,
+    collateral=CollateralAsset(address="0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", decimals=6),
+    max_slippage_bps=50,  # default: 0.5%
+)
 ```
 
 ## Requirements
