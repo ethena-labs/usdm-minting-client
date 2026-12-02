@@ -25,6 +25,7 @@ Configuration is loaded from environment variables (with `USDM_` prefix) or a `.
 |----------|-------------|---------|
 | `USDM_API_URL` | RFQ API base URL | `https://public.api.megausd.money/` |
 | `USDM_MINTING_CONTRACT` | USDm minting contract address (used for EIP-712 and allowances) | `0xE0406beE6D58bCd7C1cA78191b6fde9CA060F6f2` |
+| `USDM_USDC_ADDRESS` | USDC address the quote check expects for `USDC/...` pairs | `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48` (mainnet) |
 
 ### Example `.env`
 
@@ -114,7 +115,8 @@ print(result.tx_hash)
 ```
 
 If you build orders yourself with `build_order`, call
-`usdm.rfq.quote_check.verify_quote(request, quote)` before `sign_order`.
+`usdm.rfq.quote_check.verify_quote(request, quote, known_collateral_assets(settings))`
+before `sign_order`.
 
 ## Quote checks
 
@@ -128,8 +130,9 @@ signing, the client checks the quote against your request and raises
 - you would pay more than the requested `size` (at a 1:1 price) plus
   `max_slippage_bps`, or receive less than `size` minus `max_slippage_bps`.
 
-The expected collateral asset comes from the pair symbol (`USDC` maps to
-mainnet USDC). For any other pair, pass it explicitly. Neither field is sent
+The expected collateral asset comes from the pair symbol: `USDC` maps to
+`USDM_USDC_ADDRESS` (mainnet USDC by default; set it for other networks). For
+any other pair, pass it explicitly. Neither field is sent
 to the RFQ service:
 
 ```python

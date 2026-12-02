@@ -6,7 +6,7 @@ from usdm.allowances import get_allowance, send_approve_tx, wait_for_receipt
 from usdm.config import Settings
 from usdm.rfq.client import RfqClient, RfqError
 from usdm.rfq.order import Order, build_order
-from usdm.rfq.quote_check import verify_quote
+from usdm.rfq.quote_check import known_collateral_assets, verify_quote
 from usdm.rfq.types import RfqRequest, RfqResponse
 from usdm.rpc import get_web3
 from usdm.signing import resolve_domain, sign_order
@@ -23,6 +23,7 @@ def is_stale_quote_error(error: Exception | str) -> bool:
 
 
 def build_verified_order(
+    settings: Settings,
     request: RfqRequest,
     rfq: RfqResponse,
     benefactor: str,
@@ -30,7 +31,7 @@ def build_verified_order(
     expiry_seconds: int,
 ) -> Order:
     """Build an order only after the quote has been checked against the request."""
-    verify_quote(request, rfq)
+    verify_quote(request, rfq, known_collateral_assets(settings))
     return build_order(
         rfq,
         benefactor=benefactor,
@@ -83,7 +84,7 @@ async def submit_with_allowance(
         received_at, rfq = await fetch_quote()
 
     order = build_verified_order(
-        request, rfq, benefactor, beneficiary, expiry_seconds
+        settings, request, rfq, benefactor, beneficiary, expiry_seconds
     )
     chain_id = w3.eth.chain_id
     domain = resolve_domain(settings, chain_id)
@@ -121,7 +122,7 @@ async def submit_with_allowance(
 
     _, rfq = await fetch_quote()
     order = build_verified_order(
-        request, rfq, benefactor, beneficiary, expiry_seconds
+        settings, request, rfq, benefactor, beneficiary, expiry_seconds
     )
     signed = sign_order(settings.private_key, order, domain)
 
@@ -219,7 +220,7 @@ async def dry_run(
     rfq = await client.get_quote(request)
 
     order = build_verified_order(
-        request, rfq, benefactor, beneficiary, expiry_seconds
+        settings, request, rfq, benefactor, beneficiary, expiry_seconds
     )
 
     chain_id = w3.eth.chain_id

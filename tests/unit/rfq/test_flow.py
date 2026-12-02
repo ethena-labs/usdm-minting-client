@@ -286,6 +286,20 @@ class TestSubmitWithAllowance:
         mock_dependencies["sign_order"].assert_not_called()
         mock_dependencies["client"].submit_order.assert_not_called()
 
+    async def test_submit_checks_collateral_against_configured_usdc_address(
+        self, monkeypatch, sample_rfq_response, mock_dependencies
+    ):
+        """The expected USDC address comes from Settings, not a hardcoded value."""
+        from usdm.config import Settings
+
+        monkeypatch.setenv("USDM_USDC_ADDRESS", "0x" + "c" * 40)
+        request = RfqRequest(side=Side.MINT, size=1000.0, benefactor=TEST_BENEFACTOR)
+
+        with pytest.raises(QuoteMismatchError, match="collateral asset"):
+            await submit_with_allowance(Settings(), request, benefactor=TEST_BENEFACTOR)
+
+        mock_dependencies["sign_order"].assert_not_called()
+
     async def test_submit_refuses_to_sign_mismatched_requote(
         self, settings, sample_rfq_response, mock_dependencies
     ):

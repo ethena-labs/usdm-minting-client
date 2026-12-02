@@ -5,30 +5,35 @@ authorises the minting contract to move exactly those amounts, so the client
 must refuse to sign a quote that does not match what the caller asked for.
 """
 
+from collections.abc import Mapping
 from decimal import Decimal
 
+from usdm.config import Settings
 from usdm.rfq.types import CollateralAsset, RfqRequest, RfqResponse, Side
 
 USDM_DECIMALS = 18
+USDC_DECIMALS = 6
 BPS_DENOMINATOR = 10_000
-
-
-KNOWN_COLLATERAL_ASSETS: dict[str, CollateralAsset] = {
-    "USDC": CollateralAsset(
-        address="0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", decimals=6
-    ),
-}
 
 
 class QuoteMismatchError(ValueError):
     """Raised when a quote does not match the caller's request."""
 
 
-def expected_collateral(request: RfqRequest) -> CollateralAsset:
+def known_collateral_assets(settings: Settings) -> dict[str, CollateralAsset]:
+    """Collateral assets the quote check expects, keyed by pair symbol."""
+    return {
+        "USDC": CollateralAsset(address=settings.usdc_address, decimals=USDC_DECIMALS)
+    }
+
+
+def expected_collateral(
+    request: RfqRequest, known_assets: Mapping[str, CollateralAsset]
+) -> CollateralAsset:
     if request.collateral is not None:
         return request.collateral
     symbol = request.pair.split("/")[0]
-    asset = KNOWN_COLLATERAL_ASSETS.get(symbol)
+    asset = known_assets.get(symbol)
     if asset is None:
         raise QuoteMismatchError(
             f"No known collateral asset for pair {request.pair!r}; "
@@ -61,8 +66,16 @@ def _check_received(
         )
 
 
-def verify_quote(request: RfqRequest, quote: RfqResponse) -> None:
+def verify_quote(
+    request: RfqRequest,
+    quote: RfqResponse,
+    known_assets: Mapping[str, CollateralAsset],
+) -> None:
     """Raise QuoteMismatchError unless the quote matches the request.
+
+    ``known_assets`` maps a pair's collateral symbol to the expected asset; it
+    is used when ``request.collateral`` is not set; build it from settings
+    with ``known_collateral_assets(settings)``.
 
     Checks the side, the collateral asset, and both amounts. Amounts are
     compared with the requested size at a 1:1 price, within
@@ -76,7 +89,7 @@ def verify_quote(request: RfqRequest, quote: RfqResponse) -> None:
             f"{request.side.value}"
         )
 
-    collateral = expected_collateral(request)
+    collateral = expected_collateral(request, known_assets)
     if quote.collateral_asset.lower() != collateral.address.lower():
         raise QuoteMismatchError(
             f"Quote collateral asset {quote.collateral_asset} does not match "

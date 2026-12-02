@@ -3,7 +3,8 @@
 import pytest
 from pydantic import ValidationError
 
-from usdm.rfq.quote_check import QuoteMismatchError, verify_quote
+from usdm.rfq.quote_check import QuoteMismatchError
+from usdm.rfq.quote_check import verify_quote as verify_quote_with_assets
 from usdm.rfq.types import CollateralAsset, RfqRequest, RfqResponse, Side
 
 TEST_BENEFACTOR = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
@@ -12,6 +13,11 @@ OTHER_TOKEN = "0x0000000000000000000000000000000000000bad"
 SIZE = 1000
 USDC_UNITS = SIZE * 10**6
 USDM_UNITS = SIZE * 10**18
+KNOWN_ASSETS = {"USDC": CollateralAsset(address=USDC, decimals=6)}
+
+
+def verify_quote(request: RfqRequest, quote: RfqResponse) -> None:
+    verify_quote_with_assets(request, quote, KNOWN_ASSETS)
 
 
 def make_request(side: Side = Side.MINT, **overrides) -> RfqRequest:
