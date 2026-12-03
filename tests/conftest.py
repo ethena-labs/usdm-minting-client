@@ -59,7 +59,7 @@ def sample_rfq_response():
         collateral_asset_address=TEST_COLLATERAL_ADDRESS,
         collateral_amount="1000000000",  # 1000 USDC (6 decimals)
         usdm_amount="1000000000000000000000",  # 1000 USDm (18 decimals)
-        gas="21000",
+        gas="0.713",
     )
 
 
@@ -74,7 +74,7 @@ def sample_rfq_response_redeem():
         collateral_asset_address=TEST_COLLATERAL_ADDRESS,
         collateral_amount="1000000000",
         usdm_amount="1000000000000000000000",
-        gas="21000",
+        gas="0.713",
     )
 
 

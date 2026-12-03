@@ -29,6 +29,7 @@ def make_quote(
     asset: str = USDC,
     collateral_amount: int = USDC_UNITS,
     usdm_amount: int = USDM_UNITS,
+    gas: str = "0.713",
 ) -> RfqResponse:
     return RfqResponse(
         rfq_id="rfq-1",
@@ -38,7 +39,7 @@ def make_quote(
         collateral_asset_address=asset,
         collateral_amount=str(collateral_amount),
         usdm_amount=str(usdm_amount),
-        gas="21000",
+        gas=gas,
     )
 
 
@@ -71,6 +72,64 @@ class TestVerifyQuoteAccepts:
         )
 
 
+class TestVerifyQuoteGasFee:
+    """Live quotes deduct the gas fee from the side the caller receives."""
+
+    def test_should_accept_live_mint_quote_with_gas_deducted_from_usdm(self):
+        live = RfqResponse(
+            rfq_id="live-mint",
+            pair="USDC/USDm",
+            side=Side.MINT,
+            size=100,
+            collateral_asset_address=USDC,
+            collateral_amount="100000000",
+            usdm_amount="99286886400000000000",
+            gas="0.713",
+        )
+        request = RfqRequest(side=Side.MINT, size=100, benefactor=TEST_BENEFACTOR)
+        verify_quote(request, live)
+
+    def test_should_accept_live_redeem_quote_with_gas_deducted_from_collateral(self):
+        live = RfqResponse(
+            rfq_id="live-redeem",
+            pair="USDC/USDm",
+            side=Side.REDEEM,
+            size=100,
+            collateral_asset_address=USDC,
+            collateral_amount="99286886",
+            usdm_amount="100000000000000000000",
+            gas="0.713",
+        )
+        request = RfqRequest(side=Side.REDEEM, size=100, benefactor=TEST_BENEFACTOR)
+        verify_quote(request, live)
+
+    def test_should_reject_quote_whose_gas_exceeds_the_cap(self):
+        with pytest.raises(QuoteMismatchError, match="exceeds the maximum"):
+            verify_quote(make_request(), make_quote(gas="5.01"))
+
+    def test_should_honour_a_caller_supplied_gas_cap(self):
+        with pytest.raises(QuoteMismatchError, match="exceeds the maximum"):
+            verify_quote(make_request(max_gas_fee="0.5"), make_quote(gas="0.713"))
+
+    def test_should_reject_gas_not_below_the_requested_size(self):
+        request = RfqRequest(
+            side=Side.MINT, size=1, benefactor=TEST_BENEFACTOR, max_gas_fee="10"
+        )
+        quote = make_quote(collateral_amount=10**6, usdm_amount=1, gas="1")
+        with pytest.raises(QuoteMismatchError, match="not below the requested size"):
+            verify_quote(request, quote)
+
+    @pytest.mark.parametrize("gas", ["-0.1", "NaN", "abc"])
+    def test_should_reject_invalid_gas_values(self, gas):
+        with pytest.raises(QuoteMismatchError, match="gas"):
+            verify_quote(make_request(), make_quote(gas=gas))
+
+    def test_should_not_let_gas_cover_a_short_payout_beyond_the_fee(self):
+        quote = make_quote(usdm_amount=USDM_UNITS - 2 * 10**18, gas="0.713")
+        with pytest.raises(QuoteMismatchError, match="after gas"):
+            verify_quote(make_request(max_slippage_bps=0), quote)
+
+
 class TestVerifyQuoteRejects:
     def test_should_reject_quote_for_other_side(self):
         with pytest.raises(QuoteMismatchError, match="side"):
@@ -86,7 +145,7 @@ class TestVerifyQuoteRejects:
             verify_quote(make_request(), quote)
 
     def test_should_reject_mint_quote_giving_less_usdm_than_slippage_allows(self):
-        quote = make_quote(usdm_amount=USDM_UNITS * 9_949 // 10_000)
+        quote = make_quote(usdm_amount=USDM_UNITS * 9_949 // 10_000, gas="0")
         with pytest.raises(QuoteMismatchError, match="gives .* USDm"):
             verify_quote(make_request(), quote)
 
@@ -101,7 +160,7 @@ class TestVerifyQuoteRejects:
             verify_quote(make_request(Side.REDEEM), quote)
 
     def test_should_reject_any_deviation_when_slippage_is_zero(self):
-        quote = make_quote(usdm_amount=USDM_UNITS - 1)
+        quote = make_quote(usdm_amount=USDM_UNITS - 1, gas="0")
         with pytest.raises(QuoteMismatchError):
             verify_quote(make_request(max_slippage_bps=0), quote)
 
@@ -129,6 +188,12 @@ class TestCollateralAssetValidation:
     def test_should_reject_malformed_collateral_asset(self, address, decimals):
         with pytest.raises(ValidationError):
             CollateralAsset(address=address, decimals=decimals)
+
+
+class TestRfqRequestGasCap:
+    def test_should_reject_negative_gas_cap(self):
+        with pytest.raises(ValidationError):
+            make_request(max_gas_fee="-1")
 
 
 class TestRfqRequestSlippageBounds:

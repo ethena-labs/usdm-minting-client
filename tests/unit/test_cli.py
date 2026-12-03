@@ -1,6 +1,7 @@
 """Unit tests for usdm.cli module."""
 
 import argparse
+from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -437,3 +438,47 @@ class TestHandleRfqCommand:
         assert result == 1
         captured = capsys.readouterr()
         assert "error" in captured.err
+
+
+class TestQuoteCheckFlags:
+    """Tests for the --max-slippage-bps and --max-gas-fee flags."""
+
+    @pytest.mark.parametrize("command", ["mint", "redeem"])
+    def test_quote_check_flags_default_to_request_defaults(self, command):
+        args = build_parser().parse_args([command, "--size", "100"])
+
+        assert args.max_slippage_bps == 50
+        assert args.max_gas_fee == Decimal("5")
+
+    @pytest.mark.parametrize("command", ["mint", "redeem"])
+    def test_quote_check_flags_are_parsed(self, command):
+        args = build_parser().parse_args(
+            [command, "--size", "100", "--max-slippage-bps", "10", "--max-gas-fee", "1.5"]
+        )
+
+        assert args.max_slippage_bps == 10
+        assert args.max_gas_fee == Decimal("1.5")
+
+    @patch("usdm.cli.Settings")
+    @patch("usdm.cli.Account")
+    @patch("usdm.cli.dry_run", new_callable=AsyncMock)
+    async def test_quote_check_flags_are_passed_into_the_rfq_request(
+        self, mock_dry_run, mock_account, mock_settings
+    ):
+        from usdm.cli import _handle_rfq_command
+        from usdm.rfq.types import Side
+
+        mock_settings.return_value.private_key = "0x" + "a" * 64
+        mock_account.from_key.return_value.address = "0xowner"
+        mock_dry_run.return_value = MagicMock(
+            rfq={}, order={}, signature="0x", signer="0xowner", domain={}
+        )
+        args = build_parser().parse_args(
+            ["mint", "--size", "100", "--dry-run", "--max-slippage-bps", "10", "--max-gas-fee", "1.5"]
+        )
+
+        await _handle_rfq_command(args, Side.MINT)
+
+        request = mock_dry_run.call_args.args[1]
+        assert request.max_slippage_bps == 10
+        assert request.max_gas_fee == Decimal("1.5")
