@@ -21,7 +21,11 @@ class QuoteMismatchError(ValueError):
 
 
 def known_collateral_assets(settings: Settings) -> dict[str, CollateralAsset]:
-    """Collateral assets the quote check expects, keyed by pair symbol."""
+    """Collateral assets the quote check expects, keyed by pair symbol.
+
+    Only 6-decimal USDC is supported via settings; for a token with other
+    decimals, set ``RfqRequest.collateral`` explicitly.
+    """
     return {
         "USDC": CollateralAsset(address=settings.usdc_address, decimals=USDC_DECIMALS)
     }
@@ -57,11 +61,26 @@ def _quoted_gas_fee(request: RfqRequest, quote: RfqResponse) -> Decimal:
         raise QuoteMismatchError(
             f"Quote gas fee {gas} exceeds the maximum {request.max_gas_fee}"
         )
-    if gas >= Decimal(str(request.size)):
+    size = Decimal(str(request.size))
+    proportional_cap = size * request.max_gas_fee_bps / BPS_DENOMINATOR
+    if gas > proportional_cap:
         raise QuoteMismatchError(
-            f"Quote gas fee {gas} is not below the requested size {request.size}"
+            f"Quote gas fee {gas} is more than {request.max_gas_fee_bps} bps "
+            f"of the requested size {request.size}"
         )
     return gas
+
+
+def _quoted_base_units(name: str, value: str) -> int:
+    try:
+        amount = int(value)
+    except ValueError as exc:
+        raise QuoteMismatchError(
+            f"Quote {name} {value!r} is not an integer amount"
+        ) from exc
+    if amount <= 0:
+        raise QuoteMismatchError(f"Quote {name} must be positive, got {amount}")
+    return amount
 
 
 def _check_paid(name: str, quoted: int, expected: Decimal, slippage_bps: int) -> None:
@@ -95,17 +114,24 @@ def verify_quote(
     is used when ``request.collateral`` is not set; build it from settings
     with ``known_collateral_assets(settings)``.
 
-    Checks the side, the collateral asset, the gas fee, and both amounts.
+    Checks the side, the pair, the collateral asset, the gas fee, and both
+    amounts.
     Amounts are compared with the requested size at a 1:1 price, within
     ``request.max_slippage_bps``: the amount the caller pays may not exceed
     the size by more than that, and the amount the caller receives may not
     fall short of the size minus the quoted gas fee by more than that. The
-    quoted gas fee may not exceed ``request.max_gas_fee``.
+    quoted gas fee may not exceed ``request.max_gas_fee``, nor
+    ``request.max_gas_fee_bps`` of the requested size.
     """
     if quote.side != request.side:
         raise QuoteMismatchError(
             f"Quote side {quote.side.value} does not match requested side "
             f"{request.side.value}"
+        )
+
+    if quote.pair.lower() != request.pair.lower():
+        raise QuoteMismatchError(
+            f"Quote pair {quote.pair} does not match requested pair {request.pair}"
         )
 
     collateral = expected_collateral(request, known_assets)
@@ -116,13 +142,8 @@ def verify_quote(
         )
 
     slippage_bps = request.max_slippage_bps
-    collateral_quoted = int(quote.collateral_amount)
-    usdm_quoted = int(quote.usdm_amount)
-    if collateral_quoted <= 0 or usdm_quoted <= 0:
-        raise QuoteMismatchError(
-            f"Quote amounts must be positive, got collateral {collateral_quoted} "
-            f"and USDm {usdm_quoted}"
-        )
+    collateral_quoted = _quoted_base_units("collateral_amount", quote.collateral_amount)
+    usdm_quoted = _quoted_base_units("usdm_amount", quote.usdm_amount)
     size = Decimal(str(request.size))
     received_size = size - _quoted_gas_fee(request, quote)
 

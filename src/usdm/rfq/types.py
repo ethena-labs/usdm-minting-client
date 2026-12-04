@@ -11,6 +11,7 @@ class Side(str, Enum):
 
 DEFAULT_MAX_SLIPPAGE_BPS = 50
 DEFAULT_MAX_GAS_FEE = Decimal("5")  # in units of the pair, e.g. USD
+DEFAULT_MAX_GAS_FEE_BPS = 1_000  # gas may be at most 10% of the requested size
 MAX_TOKEN_DECIMALS = 36
 
 
@@ -24,8 +25,8 @@ class CollateralAsset(BaseModel):
 class RfqRequest(BaseModel):
     """Parameters for requesting an RFQ quote.
 
-    ``collateral``, ``max_slippage_bps`` and ``max_gas_fee`` are not sent to
-    the RFQ service.
+    ``collateral``, ``max_slippage_bps``, ``max_gas_fee`` and
+    ``max_gas_fee_bps`` are not sent to the RFQ service.
     The client uses them to check the quote before signing it.
     """
 
@@ -37,6 +38,7 @@ class RfqRequest(BaseModel):
     collateral: CollateralAsset | None = None  # defaults by pair symbol
     max_slippage_bps: int = Field(default=DEFAULT_MAX_SLIPPAGE_BPS, ge=0, lt=10_000)
     max_gas_fee: Decimal = Field(default=DEFAULT_MAX_GAS_FEE, ge=0)
+    max_gas_fee_bps: int = Field(default=DEFAULT_MAX_GAS_FEE_BPS, ge=0, lt=10_000)
 
 
 class RfqResponse(BaseModel):

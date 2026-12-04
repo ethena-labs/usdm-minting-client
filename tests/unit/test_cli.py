@@ -449,6 +449,7 @@ class TestQuoteCheckFlags:
 
         assert args.max_slippage_bps == 50
         assert args.max_gas_fee == Decimal("5")
+        assert args.max_gas_fee_bps == 1000
 
     @pytest.mark.parametrize("command", ["mint", "redeem"])
     def test_quote_check_flags_are_parsed(self, command):
@@ -474,7 +475,10 @@ class TestQuoteCheckFlags:
             rfq={}, order={}, signature="0x", signer="0xowner", domain={}
         )
         args = build_parser().parse_args(
-            ["mint", "--size", "100", "--dry-run", "--max-slippage-bps", "10", "--max-gas-fee", "1.5"]
+            [
+                "mint", "--size", "100", "--dry-run",
+                "--max-slippage-bps", "10", "--max-gas-fee", "1.5", "--max-gas-fee-bps", "200",
+            ]
         )
 
         await _handle_rfq_command(args, Side.MINT)
@@ -482,3 +486,4 @@ class TestQuoteCheckFlags:
         request = mock_dry_run.call_args.args[1]
         assert request.max_slippage_bps == 10
         assert request.max_gas_fee == Decimal("1.5")
+        assert request.max_gas_fee_bps == 200

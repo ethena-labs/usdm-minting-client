@@ -127,7 +127,10 @@ signing, the client checks the quote against your request and raises
 
 - the quote's side differs from the requested side;
 - the quote's collateral asset is not the one you expect;
-- the quoted gas fee (`gas`, in pair units) exceeds `max_gas_fee` (default 5);
+- the quote's pair differs from the requested pair;
+- the quoted gas fee (`gas`, in pair units) exceeds `max_gas_fee` (default 5)
+  or `max_gas_fee_bps` of the requested size (default 1000, i.e. 10%);
+- either quoted amount is not a positive integer;
 - you would pay more than the requested `size` (at a 1:1 price) plus
   `max_slippage_bps`, or receive less than `size` minus the quoted gas fee,
   minus `max_slippage_bps`.
@@ -136,8 +139,9 @@ The service deducts the gas fee from the side you receive, so a 100 USDC mint
 with a 0.713 gas fee yields about 99.287 USDm.
 
 The expected collateral asset comes from the pair symbol: `USDC` maps to
-`USDM_USDC_ADDRESS` (mainnet USDC by default; set it for other networks). For
-any other pair, pass it explicitly. Neither field is sent
+`USDM_USDC_ADDRESS` (mainnet USDC by default; set it on any other network).
+Only 6-decimal USDC is supported this way. For any other pair or token, pass
+`collateral` explicitly. Neither field is sent
 to the RFQ service:
 
 ```python
@@ -153,13 +157,14 @@ request = RfqRequest(
     collateral=CollateralAsset(address="0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", decimals=6),
     max_slippage_bps=50,  # default: 0.5%
     max_gas_fee=Decimal("5"),  # default
+    max_gas_fee_bps=1000,  # default: gas at most 10% of size
 )
 ```
 
 From the CLI:
 
 ```bash
-usdm mint --size 1000 --max-slippage-bps 25 --max-gas-fee 2
+usdm mint --size 1000 --max-slippage-bps 25 --max-gas-fee 2 --max-gas-fee-bps 500
 ```
 
 ## Requirements

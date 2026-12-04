@@ -13,6 +13,7 @@ from usdm.rfq.client import RfqError
 from usdm.rfq.flow import AllowanceInsufficientError, dry_run, submit_and_wait
 from usdm.rfq.types import (
     DEFAULT_MAX_GAS_FEE,
+    DEFAULT_MAX_GAS_FEE_BPS,
     DEFAULT_MAX_SLIPPAGE_BPS,
     RfqRequest,
     Side,
@@ -32,6 +33,12 @@ def _add_quote_check_arguments(parser: argparse.ArgumentParser) -> None:
         type=Decimal,
         default=DEFAULT_MAX_GAS_FEE,
         help="Refuse quotes whose gas fee exceeds this, in pair units (default 5)",
+    )
+    parser.add_argument(
+        "--max-gas-fee-bps",
+        type=int,
+        default=DEFAULT_MAX_GAS_FEE_BPS,
+        help="Refuse quotes whose gas fee exceeds this share of --size (default 1000)",
     )
 
 
@@ -95,6 +102,7 @@ async def _handle_rfq_command(args: argparse.Namespace, side: Side) -> int:
             benefactor=benefactor,
             max_slippage_bps=getattr(args, "max_slippage_bps", DEFAULT_MAX_SLIPPAGE_BPS),
             max_gas_fee=getattr(args, "max_gas_fee", DEFAULT_MAX_GAS_FEE),
+            max_gas_fee_bps=getattr(args, "max_gas_fee_bps", DEFAULT_MAX_GAS_FEE_BPS),
             beneficiary=args.beneficiary,
         )
 

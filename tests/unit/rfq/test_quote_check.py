@@ -30,10 +30,11 @@ def make_quote(
     collateral_amount: int = USDC_UNITS,
     usdm_amount: int = USDM_UNITS,
     gas: str = "0.713",
+    pair: str = "USDC/USDm",
 ) -> RfqResponse:
     return RfqResponse(
         rfq_id="rfq-1",
-        pair="USDC/USDm",
+        pair=pair,
         side=side,
         size=float(SIZE),
         collateral_asset_address=asset,
@@ -68,7 +69,8 @@ class TestVerifyQuoteAccepts:
             collateral=CollateralAsset(address=OTHER_TOKEN, decimals=18),
         )
         verify_quote(
-            request, make_quote(asset=OTHER_TOKEN, collateral_amount=USDM_UNITS)
+            request,
+            make_quote(asset=OTHER_TOKEN, collateral_amount=USDM_UNITS, pair="XYZ/USDm"),
         )
 
 
@@ -111,13 +113,25 @@ class TestVerifyQuoteGasFee:
         with pytest.raises(QuoteMismatchError, match="exceeds the maximum"):
             verify_quote(make_request(max_gas_fee="0.5"), make_quote(gas="0.713"))
 
-    def test_should_reject_gas_not_below_the_requested_size(self):
-        request = RfqRequest(
-            side=Side.MINT, size=1, benefactor=TEST_BENEFACTOR, max_gas_fee="10"
+    def test_should_reject_gas_above_the_default_share_of_size(self):
+        request = RfqRequest(side=Side.MINT, size=10, benefactor=TEST_BENEFACTOR)
+        quote = make_quote(
+            collateral_amount=10 * 10**6, usdm_amount=5 * 10**18, gas="5"
         )
-        quote = make_quote(collateral_amount=10**6, usdm_amount=1, gas="1")
-        with pytest.raises(QuoteMismatchError, match="not below the requested size"):
+        with pytest.raises(QuoteMismatchError, match="bps of the requested size"):
             verify_quote(request, quote)
+
+    def test_should_accept_gas_at_the_share_of_size_limit(self):
+        request = RfqRequest(side=Side.MINT, size=10, benefactor=TEST_BENEFACTOR)
+        quote = make_quote(
+            collateral_amount=10 * 10**6, usdm_amount=9 * 10**18, gas="1"
+        )
+        verify_quote(request, quote)
+
+    def test_should_honour_a_caller_supplied_gas_share(self):
+        request = make_request(max_gas_fee_bps=5)
+        with pytest.raises(QuoteMismatchError, match="bps of the requested size"):
+            verify_quote(request, make_quote(gas="0.713"))
 
     @pytest.mark.parametrize("gas", ["-0.1", "NaN", "abc"])
     def test_should_reject_invalid_gas_values(self, gas):
@@ -166,15 +180,28 @@ class TestVerifyQuoteRejects:
 
     def test_should_refuse_pair_with_unknown_collateral_and_no_override(self):
         with pytest.raises(QuoteMismatchError, match="No known collateral"):
-            verify_quote(make_request(pair="XYZ/USDm"), make_quote())
+            verify_quote(make_request(pair="XYZ/USDm"), make_quote(pair="XYZ/USDm"))
 
     @pytest.mark.parametrize(
         "overrides",
         [{"collateral_amount": 0}, {"collateral_amount": -1}, {"usdm_amount": -1}],
     )
     def test_should_reject_non_positive_amounts(self, overrides):
-        with pytest.raises(QuoteMismatchError, match="positive"):
+        with pytest.raises(QuoteMismatchError, match="must be positive"):
             verify_quote(make_request(), make_quote(**overrides))
+
+    @pytest.mark.parametrize(
+        "field", ["collateral_amount", "usdm_amount"]
+    )
+    def test_should_reject_malformed_amount_with_quote_mismatch(self, field):
+        quote = make_quote().model_copy(update={field: "1.5e21"})
+        with pytest.raises(QuoteMismatchError, match="not an integer amount"):
+            verify_quote(make_request(), quote)
+
+    def test_should_reject_quote_for_other_pair(self):
+        quote = make_quote().model_copy(update={"pair": "USDT/USDm"})
+        with pytest.raises(QuoteMismatchError, match="pair"):
+            verify_quote(make_request(), quote)
 
     def test_should_be_a_value_error_so_the_cli_reports_it(self):
         assert issubclass(QuoteMismatchError, ValueError)
@@ -194,6 +221,11 @@ class TestRfqRequestGasCap:
     def test_should_reject_negative_gas_cap(self):
         with pytest.raises(ValidationError):
             make_request(max_gas_fee="-1")
+
+    @pytest.mark.parametrize("bps", [-1, 10_000])
+    def test_should_reject_gas_share_outside_valid_range(self, bps):
+        with pytest.raises(ValidationError):
+            make_request(max_gas_fee_bps=bps)
 
 
 class TestRfqRequestSlippageBounds:
