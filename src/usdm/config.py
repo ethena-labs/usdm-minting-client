@@ -1,6 +1,6 @@
 import re
 
-from pydantic import HttpUrl, field_validator
+from pydantic import HttpUrl, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     eip712_name: str = "USDmMinting"
     eip712_version: str = "1"
     minting_contract: str = "0xE0406beE6D58bCd7C1cA78191b6fde9CA060F6f2"
+    usdc_address: str = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 
     @field_validator("private_key")
     @classmethod
@@ -29,12 +30,12 @@ class Settings(BaseSettings):
             )
         return value
 
-    @field_validator("minting_contract")
+    @field_validator("minting_contract", "usdc_address")
     @classmethod
-    def validate_minting_contract(cls, value: str) -> str:
+    def validate_address(cls, value: str, info: ValidationInfo) -> str:
         if not re.fullmatch(r"0x[0-9a-fA-F]{40}", value):
             raise ValueError(
-                "minting_contract must be a 0x-prefixed 40-byte hex address"
+                f"{info.field_name} must be a 0x-prefixed 40-byte hex address"
             )
         return value
 
