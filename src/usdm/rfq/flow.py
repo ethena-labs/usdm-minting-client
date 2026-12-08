@@ -5,8 +5,9 @@ from typing import Any
 from usdm.allowances import get_allowance, send_approve_tx, wait_for_receipt
 from usdm.config import Settings
 from usdm.rfq.client import RfqClient, RfqError
-from usdm.rfq.order import build_order
-from usdm.rfq.types import RfqRequest
+from usdm.rfq.order import Order, build_order
+from usdm.rfq.quote_check import known_collateral_assets, verify_quote
+from usdm.rfq.types import RfqRequest, RfqResponse
 from usdm.rpc import get_web3
 from usdm.signing import resolve_domain, sign_order
 
@@ -19,6 +20,24 @@ def is_stale_quote_error(error: Exception | str) -> bool:
     message = str(error).lower()
     keywords = ["stale", "expired", "rfq expired", "quote expired", "order expired"]
     return any(keyword in message for keyword in keywords)
+
+
+def build_verified_order(
+    settings: Settings,
+    request: RfqRequest,
+    rfq: RfqResponse,
+    benefactor: str,
+    beneficiary: str | None,
+    expiry_seconds: int,
+) -> Order:
+    """Build an order only after the quote has been checked against the request."""
+    verify_quote(request, rfq, known_collateral_assets(settings))
+    return build_order(
+        rfq,
+        benefactor=benefactor,
+        beneficiary=beneficiary,
+        expiry_seconds=expiry_seconds,
+    )
 
 
 @dataclass(frozen=True)
@@ -52,7 +71,7 @@ async def submit_with_allowance(
     client = RfqClient(settings)
     w3 = get_web3(settings)
 
-    async def fetch_quote() -> tuple[float, object]:
+    async def fetch_quote() -> tuple[float, RfqResponse]:
         received_at = time.time()
         rfq = await client.get_quote(request)
         return received_at, rfq
@@ -64,11 +83,8 @@ async def submit_with_allowance(
     ):
         received_at, rfq = await fetch_quote()
 
-    order = build_order(
-        rfq,
-        benefactor=benefactor,
-        beneficiary=beneficiary,
-        expiry_seconds=expiry_seconds,
+    order = build_verified_order(
+        settings, request, rfq, benefactor, beneficiary, expiry_seconds
     )
     chain_id = w3.eth.chain_id
     domain = resolve_domain(settings, chain_id)
@@ -105,11 +121,8 @@ async def submit_with_allowance(
             raise
 
     _, rfq = await fetch_quote()
-    order = build_order(
-        rfq,
-        benefactor=benefactor,
-        beneficiary=beneficiary,
-        expiry_seconds=expiry_seconds,
+    order = build_verified_order(
+        settings, request, rfq, benefactor, beneficiary, expiry_seconds
     )
     signed = sign_order(settings.private_key, order, domain)
 
@@ -182,6 +195,7 @@ async def dry_run(
 
     This function performs all steps up to (but not including) order submission:
     - Fetches an RFQ quote
+    - Checks the quote against the request (raises QuoteMismatchError)
     - Builds the order
     - Resolves the EIP-712 domain
     - Signs the order
@@ -205,11 +219,8 @@ async def dry_run(
     client = RfqClient(settings)
     rfq = await client.get_quote(request)
 
-    order = build_order(
-        rfq,
-        benefactor=benefactor,
-        beneficiary=beneficiary,
-        expiry_seconds=expiry_seconds,
+    order = build_verified_order(
+        settings, request, rfq, benefactor, beneficiary, expiry_seconds
     )
 
     chain_id = w3.eth.chain_id

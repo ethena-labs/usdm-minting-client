@@ -14,6 +14,8 @@ from usdm.rfq.flow import (
     submit_and_wait,
     submit_with_allowance,
 )
+from usdm.rfq.client import RfqError
+from usdm.rfq.quote_check import QuoteMismatchError
 from usdm.rfq.types import RfqRequest, RfqResponse, Side
 
 
@@ -246,6 +248,79 @@ class TestSubmitWithAllowance:
             assert result.tx_hash == "0x" + "ab" * 32
 
 
+    async def test_submit_signs_and_submits_quote_matching_request(
+        self, settings, sample_rfq_response, mock_dependencies
+    ):
+        """A quote matching the request should be signed and submitted."""
+        request = RfqRequest(side=Side.MINT, size=1000.0, benefactor=TEST_BENEFACTOR)
+
+        await submit_with_allowance(settings, request, benefactor=TEST_BENEFACTOR)
+
+        mock_dependencies["sign_order"].assert_called_once()
+        signed_order = mock_dependencies["sign_order"].call_args.args[1]
+        assert signed_order["collateral_asset"] == TEST_COLLATERAL
+        assert signed_order["collateral_amount"] == 1_000_000_000
+        mock_dependencies["client"].submit_order.assert_awaited_once()
+
+    @pytest.mark.parametrize(
+        "field, value",
+        [
+            ("collateral_asset", "0x0000000000000000000000000000000000000bad"),
+            ("collateral_amount", "2000000000"),
+            ("usdm_amount", "1"),
+            ("side", Side.REDEEM),
+        ],
+    )
+    async def test_submit_refuses_to_sign_quote_not_matching_request(
+        self, settings, sample_rfq_response, mock_dependencies, field, value
+    ):
+        """A quote whose side, asset or amounts differ should not be signed."""
+        mock_dependencies["client"].get_quote.return_value = (
+            sample_rfq_response.model_copy(update={field: value})
+        )
+        request = RfqRequest(side=Side.MINT, size=1000.0, benefactor=TEST_BENEFACTOR)
+
+        with pytest.raises(QuoteMismatchError):
+            await submit_with_allowance(settings, request, benefactor=TEST_BENEFACTOR)
+
+        mock_dependencies["sign_order"].assert_not_called()
+        mock_dependencies["client"].submit_order.assert_not_called()
+
+    async def test_submit_checks_collateral_against_configured_usdc_address(
+        self, monkeypatch, sample_rfq_response, mock_dependencies
+    ):
+        """The expected USDC address comes from Settings, not a hardcoded value."""
+        from usdm.config import Settings
+
+        monkeypatch.setenv("USDM_USDC_ADDRESS", "0x" + "c" * 40)
+        request = RfqRequest(side=Side.MINT, size=1000.0, benefactor=TEST_BENEFACTOR)
+
+        with pytest.raises(QuoteMismatchError, match="collateral asset"):
+            await submit_with_allowance(Settings(), request, benefactor=TEST_BENEFACTOR)
+
+        mock_dependencies["sign_order"].assert_not_called()
+
+    async def test_submit_refuses_to_sign_mismatched_requote(
+        self, settings, sample_rfq_response, mock_dependencies
+    ):
+        """A requote after a stale error is checked before it is signed too."""
+        bad_requote = sample_rfq_response.model_copy(
+            update={"collateral_amount": "5000000000"}
+        )
+        mock_dependencies["client"].get_quote.side_effect = [
+            sample_rfq_response,
+            bad_requote,
+        ]
+        mock_dependencies["client"].submit_order.side_effect = RfqError("quote expired")
+        request = RfqRequest(side=Side.MINT, size=1000.0, benefactor=TEST_BENEFACTOR)
+
+        with pytest.raises(QuoteMismatchError):
+            await submit_with_allowance(settings, request, benefactor=TEST_BENEFACTOR)
+
+        mock_dependencies["sign_order"].assert_called_once()
+        mock_dependencies["client"].submit_order.assert_awaited_once()
+
+
 class TestDryRun:
     """Tests for dry_run function."""
 
@@ -360,3 +435,19 @@ class TestDryRun:
 
         assert result.domain["name"] == "USDmMinting"
         assert result.domain["chainId"] == 1
+
+    async def test_dry_run_refuses_to_sign_quote_not_matching_request(
+        self, settings, sample_rfq_response, mock_dry_run_deps
+    ):
+        """dry_run should not sign a quote for a different collateral asset."""
+        mock_dry_run_deps["client"].get_quote.return_value = (
+            sample_rfq_response.model_copy(
+                update={"collateral_asset": "0x0000000000000000000000000000000000000bad"}
+            )
+        )
+        request = RfqRequest(side=Side.MINT, size=1000.0, benefactor=TEST_BENEFACTOR)
+
+        with pytest.raises(QuoteMismatchError):
+            await dry_run(settings, request, benefactor=TEST_BENEFACTOR)
+
+        mock_dry_run_deps["sign_order"].assert_not_called()

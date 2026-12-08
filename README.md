@@ -25,6 +25,7 @@ Configuration is loaded from environment variables (with `USDM_` prefix) or a `.
 |----------|-------------|---------|
 | `USDM_API_URL` | RFQ API base URL | `https://public.api.megausd.money/` |
 | `USDM_MINTING_CONTRACT` | USDm minting contract address (used for EIP-712 and allowances) | `0xE0406beE6D58bCd7C1cA78191b6fde9CA060F6f2` |
+| `USDM_USDC_ADDRESS` | USDC address the quote check expects for `USDC/...` pairs | `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48` (mainnet) |
 
 ### Example `.env`
 
@@ -99,23 +100,71 @@ dependencies = [
 ### Example
 
 ```python
+import asyncio
+
 from usdm.config import Settings
-from usdm.rfq.client import RfqClient
-from usdm.rfq.order import build_order
-from usdm.signer import sign_order
+from usdm.rfq.flow import submit_and_wait
+from usdm.rfq.types import RfqRequest, Side
 
 settings = Settings()
-client = RfqClient(settings)
+benefactor = "0xYourAddress"
 
-# Get quote
-quote = client.get_quote(side="mint", size=1000)
+request = RfqRequest(side=Side.MINT, size=1000, benefactor=benefactor)
+result = asyncio.run(submit_and_wait(settings, request, benefactor))
+print(result.tx_hash)
+```
 
-# Build and sign order
-order = build_order(quote)
-signed = sign_order(order, settings.private_key)
+If you build orders yourself with `build_order`, call
+`usdm.rfq.quote_check.verify_quote(request, quote, known_collateral_assets(settings))`
+before `sign_order`.
 
-# Submit
-result = client.submit_order(signed)
+## Quote checks
+
+The RFQ service chooses the collateral asset and both amounts in a quote, and
+a signed order lets the minting contract move exactly those amounts. Before
+signing, the client checks the quote against your request and raises
+`QuoteMismatchError` (a `ValueError`) without signing if:
+
+- the quote's side differs from the requested side;
+- the quote's collateral asset is not the one you expect;
+- the quote's pair differs from the requested pair;
+- the quoted gas fee (`gas`, in pair units) exceeds `max_gas_fee` (default 5)
+  or `max_gas_fee_bps` of the requested size (default 1000, i.e. 10%);
+- either quoted amount is not a positive integer;
+- you would pay more than the requested `size` (at a 1:1 price) plus
+  `max_slippage_bps`, or receive less than `size` minus the quoted gas fee,
+  minus `max_slippage_bps`.
+
+The service deducts the gas fee from the side you receive, so a 100 USDC mint
+with a 0.713 gas fee yields about 99.287 USDm.
+
+The expected collateral asset comes from the pair symbol: `USDC` maps to
+`USDM_USDC_ADDRESS` (mainnet USDC by default; set it on any other network).
+Only 6-decimal USDC is supported this way. For any other pair or token, pass
+`collateral` explicitly. Neither field is sent
+to the RFQ service:
+
+```python
+from decimal import Decimal
+
+from usdm.rfq.types import CollateralAsset, RfqRequest, Side
+
+request = RfqRequest(
+    pair="USDC/USDm",
+    side=Side.MINT,
+    size=1000,
+    benefactor=benefactor,
+    collateral=CollateralAsset(address="0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", decimals=6),
+    max_slippage_bps=50,  # default: 0.5%
+    max_gas_fee=Decimal("5"),  # default
+    max_gas_fee_bps=1000,  # default: gas at most 10% of size
+)
+```
+
+From the CLI:
+
+```bash
+usdm mint --size 1000 --max-slippage-bps 25 --max-gas-fee 2 --max-gas-fee-bps 500
 ```
 
 ## Requirements

@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from behave import given, then, when
 
 from usdm.rfq.flow import DryRunResult, dry_run
+from usdm.rfq.quote_check import QuoteMismatchError
 from usdm.rfq.types import RfqRequest, Side
 from usdm.signing import EIP712Domain
 
@@ -31,18 +32,52 @@ def step_perform_dry_run(context):
             benefactor=context.benefactor,
         )
 
-        context.dry_run_result = asyncio.run(
-            dry_run(
-                context.settings,
-                request,
-                benefactor=context.benefactor,
+        context.dry_run_result = None
+        context.error = None
+        try:
+            context.dry_run_result = asyncio.run(
+                dry_run(
+                    context.settings,
+                    request,
+                    benefactor=context.benefactor,
+                )
             )
-        )
+        except QuoteMismatchError as exc:
+            context.error = exc
+
+
+@given('the quote uses collateral asset "{address}"')
+def step_quote_uses_collateral_asset(context, address):
+    """Replace the quoted collateral asset."""
+    context.rfq_response = context.rfq_response.model_copy(
+        update={"collateral_asset": address}
+    )
+
+
+@given("the quote asks for {amount:d} collateral base units")
+def step_quote_asks_for_collateral(context, amount):
+    """Replace the quoted collateral amount."""
+    context.rfq_response = context.rfq_response.model_copy(
+        update={"collateral_amount": str(amount)}
+    )
+
+
+@then("the quote should be refused as not matching the request")
+def step_check_quote_refused(context):
+    """Verify the dry run raised QuoteMismatchError."""
+    assert isinstance(context.error, QuoteMismatchError), context.error
+
+
+@then("no order should have been signed")
+def step_check_nothing_signed(context):
+    """Verify no signed order was produced."""
+    assert context.dry_run_result is None
 
 
 @then("I should receive a complete dry run result")
 def step_check_dry_run_result(context):
     """Verify dry run result is complete."""
+    assert context.error is None, context.error
     assert isinstance(context.dry_run_result, DryRunResult)
 
 

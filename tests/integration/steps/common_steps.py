@@ -36,7 +36,7 @@ def step_rfq_response_mint(context, amount):
         collateral_asset_address=TEST_COLLATERAL,
         collateral_amount=str(amount * 1_000_000),  # 6 decimals for USDC
         usdm_amount=str(amount * 10**18),  # 18 decimals for USDm
-        gas="21000",
+        gas="0.713",
     )
 
 
@@ -51,7 +51,7 @@ def step_rfq_response_redeem(context, amount):
         collateral_asset_address=TEST_COLLATERAL,
         collateral_amount=str(amount * 1_000_000),
         usdm_amount=str(amount * 10**18),
-        gas="21000",
+        gas="0.713",
     )
 
 

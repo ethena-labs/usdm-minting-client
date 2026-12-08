@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import sys
+from decimal import Decimal
 
 from eth_account import Account
 
@@ -10,8 +11,35 @@ from usdm.allowances import get_allowance, send_approve_tx, wait_for_receipt
 from usdm.config import Settings
 from usdm.rfq.client import RfqError
 from usdm.rfq.flow import AllowanceInsufficientError, dry_run, submit_and_wait
-from usdm.rfq.types import RfqRequest, Side
+from usdm.rfq.types import (
+    DEFAULT_MAX_GAS_FEE,
+    DEFAULT_MAX_GAS_FEE_BPS,
+    DEFAULT_MAX_SLIPPAGE_BPS,
+    RfqRequest,
+    Side,
+)
 from usdm.rpc import get_web3
+
+
+def _add_quote_check_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--max-slippage-bps",
+        type=int,
+        default=DEFAULT_MAX_SLIPPAGE_BPS,
+        help="Refuse quotes more than this many bps worse than 1:1 (default 50)",
+    )
+    parser.add_argument(
+        "--max-gas-fee",
+        type=Decimal,
+        default=DEFAULT_MAX_GAS_FEE,
+        help="Refuse quotes whose gas fee exceeds this, in pair units (default 5)",
+    )
+    parser.add_argument(
+        "--max-gas-fee-bps",
+        type=int,
+        default=DEFAULT_MAX_GAS_FEE_BPS,
+        help="Refuse quotes whose gas fee exceeds this share of --size (default 1000)",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,6 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     mint = subparsers.add_parser("mint")
     mint.add_argument("--size", required=True, type=float)
+    _add_quote_check_arguments(mint)
     mint.add_argument("--beneficiary")
     mint.add_argument("--auto-approve", action="store_true")
     mint.add_argument("--receipt-timeout", type=int, default=120)
@@ -44,6 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     redeem = subparsers.add_parser("redeem")
     redeem.add_argument("--size", required=True, type=float)
+    _add_quote_check_arguments(redeem)
     redeem.add_argument("--beneficiary")
     redeem.add_argument("--auto-approve", action="store_true")
     redeem.add_argument("--receipt-timeout", type=int, default=120)
@@ -70,6 +100,9 @@ async def _handle_rfq_command(args: argparse.Namespace, side: Side) -> int:
             side=side,
             size=args.size,
             benefactor=benefactor,
+            max_slippage_bps=getattr(args, "max_slippage_bps", DEFAULT_MAX_SLIPPAGE_BPS),
+            max_gas_fee=getattr(args, "max_gas_fee", DEFAULT_MAX_GAS_FEE),
+            max_gas_fee_bps=getattr(args, "max_gas_fee_bps", DEFAULT_MAX_GAS_FEE_BPS),
             beneficiary=args.beneficiary,
         )
 

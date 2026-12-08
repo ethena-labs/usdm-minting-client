@@ -158,3 +158,36 @@ class TestGetDomain:
 
         assert domain["name"] == "CustomName"
         assert domain["version"] == "2"
+
+
+class TestUsdcAddressSetting:
+    """Tests for the network-configurable USDC address used by the quote check."""
+
+    def test_usdc_address_defaults_to_mainnet_usdc(self, monkeypatch):
+        monkeypatch.setenv("USDM_RPC_URL", "https://eth.example.com")
+        monkeypatch.setenv("USDM_PRIVATE_KEY", "0x" + "a" * 64)
+        monkeypatch.delenv("USDM_USDC_ADDRESS", raising=False)
+
+        from usdm.rfq.quote_check import known_collateral_assets
+
+        assets = known_collateral_assets(Settings())
+
+        assert assets["USDC"].address == "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+        assert assets["USDC"].decimals == 6
+
+    def test_usdc_address_override_is_used_by_known_collateral_assets(self, monkeypatch):
+        monkeypatch.setenv("USDM_RPC_URL", "https://eth.example.com")
+        monkeypatch.setenv("USDM_PRIVATE_KEY", "0x" + "a" * 64)
+        monkeypatch.setenv("USDM_USDC_ADDRESS", "0x" + "c" * 40)
+
+        from usdm.rfq.quote_check import known_collateral_assets
+
+        assert known_collateral_assets(Settings())["USDC"].address == "0x" + "c" * 40
+
+    def test_malformed_usdc_address_rejected(self, monkeypatch):
+        monkeypatch.setenv("USDM_RPC_URL", "https://eth.example.com")
+        monkeypatch.setenv("USDM_PRIVATE_KEY", "0x" + "a" * 64)
+        monkeypatch.setenv("USDM_USDC_ADDRESS", "0x1234")
+
+        with pytest.raises(ValidationError, match="usdc_address"):
+            Settings()
