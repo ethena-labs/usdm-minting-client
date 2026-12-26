@@ -1,6 +1,7 @@
 from typing import Any
 
 from web3 import Web3
+from web3.constants import ADDRESS_ZERO
 
 ERC20_MIN_ABI: list[dict[str, Any]] = [
     {
@@ -65,7 +66,12 @@ def get_usdm_address(w3: Web3, minting_contract: str) -> str:
         address=w3.to_checksum_address(minting_contract),
         abi=MINTING_MIN_ABI,
     )
-    return str(minting.functions.usdm().call())
+    usdm = str(minting.functions.usdm().call())
+    if usdm == ADDRESS_ZERO:
+        raise AllowanceError(
+            f"Minting contract {minting_contract} returned the zero address for usdm()"
+        )
+    return usdm
 
 
 def send_approve_tx(

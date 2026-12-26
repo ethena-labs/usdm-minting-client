@@ -4,12 +4,15 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from eth_account import Account
+from web3 import Web3
+from web3.providers import BaseProvider
 
 from usdm.allowances import (
     ERC20_MIN_ABI,
     AllowanceError,
     ApproveError,
     get_allowance,
+    get_usdm_address,
     send_approve_tx,
     wait_for_receipt,
 )
@@ -96,6 +99,47 @@ class TestGetAllowance:
         result = get_allowance(mock_web3, TEST_TOKEN, TEST_OWNER, TEST_SPENDER)
 
         assert result == large_value
+
+
+class StubProvider(BaseProvider):
+    """Answers eth_call with one ABI-encoded address and records the calls."""
+
+    def __init__(self, returned_address):
+        super().__init__()
+        self.returned_address = returned_address
+        self.calls = []
+
+    def make_request(self, method, params):
+        if method == "eth_chainId":  # web3 checks the chain before eth_call
+            return {"jsonrpc": "2.0", "id": 1, "result": "0x1"}
+        assert method == "eth_call"
+        self.calls.append(params[0])
+        word = "0x" + self.returned_address[2:].lower().rjust(64, "0")
+        return {"jsonrpc": "2.0", "id": 1, "result": word}
+
+
+class TestGetUsdmAddress:
+    """Tests for get_usdm_address function."""
+
+    def test_reads_usdm_from_minting_contract(self):
+        """get_usdm_address should call usdm() and return a checksum address."""
+        usdm = "0xEc2AF1C8B110a61fD9C3Fa6a554a031Ca9943926"
+        provider = StubProvider(usdm)
+
+        # A lowercase address must be converted before web3 accepts it
+        result = get_usdm_address(Web3(provider), TEST_SPENDER.lower())
+
+        assert result == usdm
+        assert len(provider.calls) == 1
+        assert provider.calls[0]["to"] == TEST_SPENDER
+        assert provider.calls[0]["data"] == Web3.to_hex(Web3.keccak(text="usdm()")[:4])
+
+    def test_rejects_zero_address(self):
+        """get_usdm_address should raise a clear error on the zero address."""
+        provider = StubProvider("0x" + "0" * 40)
+
+        with pytest.raises(AllowanceError, match="zero address"):
+            get_usdm_address(Web3(provider), TEST_SPENDER)
 
 
 class TestSendApproveTx:
