@@ -50,7 +50,8 @@ usdm redeem --size 1000
 
 ### Auto-Approve Allowance
 
-Automatically approve the required allowance before minting/redeeming:
+Automatically approve the required allowance before minting/redeeming (the
+collateral for a mint, USDm for a redeem):
 
 ```bash
 usdm mint --size 1000 --auto-approve

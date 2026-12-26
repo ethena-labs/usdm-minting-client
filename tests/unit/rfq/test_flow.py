@@ -22,6 +22,7 @@ from usdm.rfq.types import RfqRequest, RfqResponse, Side
 TEST_PRIVATE_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 TEST_BENEFACTOR = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
 TEST_COLLATERAL = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+TEST_USDM = "0xEc2AF1C8B110a61fD9C3Fa6a554a031Ca9943926"
 TEST_CONTRACT = "0xE0406beE6D58bCd7C1cA78191b6fde9CA060F6f2"
 
 
@@ -247,6 +248,69 @@ class TestSubmitWithAllowance:
             mock_approve.assert_called_once()
             assert result.tx_hash == "0x" + "ab" * 32
 
+    @pytest.mark.parametrize(
+        ("side", "quote_fixture", "token", "amount"),
+        [
+            (Side.MINT, "sample_rfq_response", TEST_COLLATERAL, 1000 * 10**6),
+            (Side.REDEEM, "sample_rfq_response_redeem", TEST_USDM, 1000 * 10**18),
+        ],
+    )
+    async def test_auto_approve_uses_token_the_contract_takes(
+        self, settings, mock_dependencies, request, side, quote_fixture, token, amount
+    ):
+        """A mint approves the collateral; a redeem approves the USDm it burns."""
+        mock_dependencies["client"].get_quote.return_value = request.getfixturevalue(
+            quote_fixture
+        )
+        usdm = mock_dependencies["w3"].eth.contract.return_value.functions.usdm
+        usdm.return_value.call.return_value = TEST_USDM
+        # One base unit short, then sufficient after the approval
+        mock_dependencies["get_allowance"].side_effect = [amount - 1, amount]
+
+        with (
+            patch("usdm.rfq.flow.send_approve_tx") as mock_approve,
+            patch("usdm.rfq.flow.wait_for_receipt"),
+        ):
+            await submit_with_allowance(
+                settings,
+                RfqRequest(side=side, size=1000.0, benefactor=TEST_BENEFACTOR),
+                benefactor=TEST_BENEFACTOR,
+                auto_approve=True,
+            )
+
+        mock_approve.assert_called_once_with(
+            mock_dependencies["w3"],
+            settings.private_key,
+            token,
+            settings.minting_contract,
+            amount,
+        )
+        checked = [c.args[1] for c in mock_dependencies["get_allowance"].call_args_list]
+        assert checked == [token, token]
+
+    async def test_redeem_requote_checks_usdm_allowance(
+        self, settings, sample_rfq_response_redeem, mock_dependencies
+    ):
+        """A requoted redeem should check the USDm allowance, not the collateral."""
+        amount = 1000 * 10**18
+        client = mock_dependencies["client"]
+        client.get_quote.return_value = sample_rfq_response_redeem
+        client.submit_order.side_effect = RfqError("quote expired")
+        usdm = mock_dependencies["w3"].eth.contract.return_value.functions.usdm
+        usdm.return_value.call.return_value = TEST_USDM
+        # Enough for the first quote, one base unit short after the requote
+        mock_dependencies["get_allowance"].side_effect = [amount, amount - 1]
+
+        with pytest.raises(AllowanceInsufficientError, match="after requote"):
+            await submit_with_allowance(
+                settings,
+                RfqRequest(side=Side.REDEEM, size=1000.0, benefactor=TEST_BENEFACTOR),
+                benefactor=TEST_BENEFACTOR,
+            )
+
+        checked = [c.args[1] for c in mock_dependencies["get_allowance"].call_args_list]
+        assert checked == [TEST_USDM, TEST_USDM]
+        client.submit_order.assert_called_once()
 
     async def test_submit_signs_and_submits_quote_matching_request(
         self, settings, sample_rfq_response, mock_dependencies

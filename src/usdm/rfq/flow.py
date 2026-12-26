@@ -2,12 +2,19 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from usdm.allowances import get_allowance, send_approve_tx, wait_for_receipt
+from web3 import Web3
+
+from usdm.allowances import (
+    get_allowance,
+    get_usdm_address,
+    send_approve_tx,
+    wait_for_receipt,
+)
 from usdm.config import Settings
 from usdm.rfq.client import RfqClient, RfqError
 from usdm.rfq.order import Order, build_order
 from usdm.rfq.quote_check import known_collateral_assets, verify_quote
-from usdm.rfq.types import RfqRequest, RfqResponse
+from usdm.rfq.types import RfqRequest, RfqResponse, Side
 from usdm.rpc import get_web3
 from usdm.signing import resolve_domain, sign_order
 
@@ -38,6 +45,19 @@ def build_verified_order(
         beneficiary=beneficiary,
         expiry_seconds=expiry_seconds,
     )
+
+
+def required_allowance(
+    w3: Web3, rfq: RfqResponse, minting_contract: str
+) -> tuple[str, int]:
+    """Token and amount the benefactor must approve for the minting contract.
+
+    A mint transfers the collateral from the benefactor. A redeem burns the
+    benefactor's USDm (burnFrom), so it needs a USDm allowance instead.
+    """
+    if rfq.side == Side.MINT:
+        return rfq.collateral_asset, int(rfq.collateral_amount)
+    return get_usdm_address(w3, minting_contract), int(rfq.usdm_amount)
 
 
 @dataclass(frozen=True)
@@ -91,8 +111,8 @@ async def submit_with_allowance(
     signed = sign_order(settings.private_key, order, domain)
 
     spender = settings.minting_contract or domain.verifying_contract
-    required = int(rfq.collateral_amount)
-    current = get_allowance(w3, rfq.collateral_asset, benefactor, spender)
+    token, required = required_allowance(w3, rfq, spender)
+    current = get_allowance(w3, token, benefactor, spender)
     if current < required:
         if not auto_approve:
             raise AllowanceInsufficientError(
@@ -101,13 +121,13 @@ async def submit_with_allowance(
         tx_hash = send_approve_tx(
             w3,
             settings.private_key,
-            rfq.collateral_asset,
+            token,
             spender,
             required,
         )
         wait_for_receipt(w3, tx_hash)
         if recheck_allowance_after_approve:
-            current = get_allowance(w3, rfq.collateral_asset, benefactor, spender)
+            current = get_allowance(w3, token, benefactor, spender)
             if current < required:
                 raise AllowanceInsufficientError(
                     f"Allowance {current} still below required {required} after approve"
@@ -126,8 +146,8 @@ async def submit_with_allowance(
     )
     signed = sign_order(settings.private_key, order, domain)
 
-    required = int(rfq.collateral_amount)
-    current = get_allowance(w3, rfq.collateral_asset, benefactor, spender)
+    token, required = required_allowance(w3, rfq, spender)
+    current = get_allowance(w3, token, benefactor, spender)
     if current < required:
         raise AllowanceInsufficientError(
             f"Allowance {current} below required {required} after requote"
