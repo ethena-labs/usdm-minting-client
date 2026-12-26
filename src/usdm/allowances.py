@@ -1,6 +1,7 @@
 from typing import Any
 
 from web3 import Web3
+from web3.constants import ADDRESS_ZERO
 
 ERC20_MIN_ABI: list[dict[str, Any]] = [
     {
@@ -27,6 +28,16 @@ ERC20_MIN_ABI: list[dict[str, Any]] = [
     },
 ]
 
+MINTING_MIN_ABI: list[dict[str, Any]] = [
+    {
+        "inputs": [],
+        "name": "usdm",
+        "outputs": [{"name": "", "type": "address"}],
+        "stateMutability": "view",
+        "type": "function",
+    },
+]
+
 
 class AllowanceError(Exception):
     """Raised when allowance checks fail."""
@@ -47,6 +58,20 @@ def get_allowance(w3: Web3, token_address: str, owner: str, spender: str) -> int
             w3.to_checksum_address(spender),
         ).call()
     )
+
+
+def get_usdm_address(w3: Web3, minting_contract: str) -> str:
+    """Read the USDm token address from the minting contract."""
+    minting = w3.eth.contract(
+        address=w3.to_checksum_address(minting_contract),
+        abi=MINTING_MIN_ABI,
+    )
+    usdm = str(minting.functions.usdm().call())
+    if usdm == ADDRESS_ZERO:
+        raise AllowanceError(
+            f"Minting contract {minting_contract} returned the zero address for usdm()"
+        )
+    return usdm
 
 
 def send_approve_tx(
